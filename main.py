@@ -18,7 +18,6 @@ LOA_BASE = "https://developer-lostark.game.onstove.com"
 
 CACHE_SECONDS = 600
 market_cache = {}
-auction_cache = {}
 
 
 class ChatRequest(BaseModel):
@@ -60,6 +59,16 @@ MARKET_GROUPS = (
     (("생명의 결정", 90000, 100),),
     (("에스더의 기운", 50000, 1),),
 )
+
+
+GEM_LABELS = {
+    "12레벨 성휘의 보석": "12성",
+    "11레벨 성휘의 보석": "11성",
+    "10레벨 광휘의 보석": "10광",
+    "9레벨 광휘의 보석": "9광",
+    "8레벨 광휘의 보석": "8광",
+    "7레벨 광휘의 보석": "7광",
+}
 
 
 ENGRAVING_NAMES = [
@@ -220,7 +229,7 @@ def get_market_price(item_name: str, category_code: int, *, units: Optional[int]
                 candidates.append(item)
 
         if units is not None:
-            # Only use the requested material. CurrentMinPrice is per market bundle.
+            # Only use the requested item. CurrentMinPrice is per market bundle.
             if exact_item is None:
                 return None
             bundle = exact_item.get("BundleCount", units)
@@ -237,56 +246,6 @@ def get_market_price(item_name: str, category_code: int, *, units: Optional[int]
 
     except Exception:
         market_cache[cache_key] = (now, None)
-        return None
-
-
-def get_gem_lowest_price(item_name: str):
-    cache_key = f"210000:{item_name}"
-    now = time.time()
-
-    if cache_key in auction_cache:
-        cached_time, cached_value = auction_cache[cache_key]
-        if now - cached_time < CACHE_SECONDS:
-            return cached_value
-
-    url = f"{LOA_BASE}/auctions/items"
-
-    payload = {
-        "ItemLevelMin": 0,
-        "ItemLevelMax": 0,
-        "ItemGradeQuality": None,
-        "SkillOptions": [],
-        "EtcOptions": [],
-        "Sort": "BUY_PRICE",
-        "CategoryCode": 210000,
-        "CharacterClass": "",
-        "ItemTier": 4,
-        "ItemGrade": "",
-        "ItemName": item_name,
-        "PageNo": 1,
-        "SortCondition": "ASC"
-    }
-
-    try:
-        res = requests.post(url, headers=loa_headers(), json=payload, timeout=8)
-        res.raise_for_status()
-
-        data = res.json()
-        items = data.get("Items", [])
-
-        if not items:
-            auction_cache[cache_key] = (now, None)
-            return None
-
-        first = items[0]
-        auction_info = first.get("AuctionInfo", {})
-        price = auction_info.get("BuyPrice")
-
-        auction_cache[cache_key] = (now, price)
-        return price
-
-    except Exception:
-        auction_cache[cache_key] = (now, None)
         return None
 
 
@@ -312,8 +271,8 @@ def command_help():
 .캐릭 캐릭터명 / .ㅋㄹ 캐릭터명
 캐릭터 기본 정보를 조회합니다.
 
-.보석 / .ㅄ
-주요 4티어 보석 최저 즉시구매가를 조회합니다.
+.보석 / .ㅄ / .ㅂㅅ
+11~12레벨 성휘와 7~10레벨 광휘의 보석 거래소 최저가를 조회합니다.
 
 .시세 / .ㅅㅅ
 주요 재료 9종의 시세를 조회합니다.
@@ -425,28 +384,11 @@ def character(name: str):
 
 @app.get("/gems")
 def gems():
-    gem_names = [
-        "10레벨 겁화의 보석",
-        "10레벨 작열의 보석",
-        "9레벨 겁화의 보석",
-        "9레벨 작열의 보석",
-        "8레벨 겁화의 보석",
-        "8레벨 작열의 보석",
+    items = [
+        {"name": name, "price": get_market_price(name, 210000, units=1)}
+        for name in GEM_LABELS
     ]
-
-    results = []
-
-    for name in gem_names:
-        price = get_gem_lowest_price(name)
-        results.append({
-            "name": name,
-            "price": price
-        })
-
-    return {
-        "success": True,
-        "items": results
-    }
+    return {"success": True, "items": items}
 
 
 @app.post("/chat")
@@ -491,10 +433,10 @@ def chat(req: ChatRequest):
     if msg == "/보석":
         data = gems()
 
-        lines = ["💎 보석 최저 즉시구매가"]
+        lines = ["💎 보석 거래소 최저가"]
 
         for item in data["items"]:
-            lines.append(f"{item['name']}: {format_gold(item['price'])}")
+            lines.append(f"{GEM_LABELS[item['name']]}: {format_gold(item['price'])}")
 
         return {"reply": "\n".join(lines)}
 
