@@ -50,25 +50,16 @@ FOODS = [
 ]
 
 
-MARKET_ITEMS = {
-    "운명의 파괴석": 50010,
-    "운명의 파괴석 결정": 50010,
-    "운명의 수호석": 50010,
-    "운명의 수호석 결정": 50010,
-    "운명의 돌파석": 50010,
-    "위대한 운명의 돌파석": 50010,
-    "아비도스 융화 재료": 50010,
-    "상급 아비도스 융화 재료": 50010,
-    "명예의 파편 주머니(소)": 50010,
-    "명예의 파편 주머니(중)": 50010,
-    "명예의 파편 주머니(대)": 50010,
-    "운명의 파편 주머니(소)": 50010,
-    "운명의 파편 주머니(중)": 50010,
-    "운명의 파편 주머니(대)": 50010,
-    "용암의 숨결": 50020,
-    "빙하의 숨결": 50020,
-    "에스더의 기운": 50000,
-}
+# Each group is separated by a blank line in the chat reply.
+# (market name, category code, number of units to display)
+MARKET_GROUPS = (
+    (("생명의 파괴석", 50000, 1), ("생명의 수호석", 50000, 1)),
+    (("루멘테르 융화 재료", 50000, 1),),
+    (("위대한 불씨", 50000, 1), ("위대한 바늘", 50000, 1)),
+    (("장신구 마력핵", 50000, 1), ("보구 마력핵", 50000, 1)),
+    (("생명의 결정", 90000, 100),),
+    (("에스더의 기운", 50000, 1),),
+)
 
 
 ENGRAVING_NAMES = [
@@ -174,8 +165,8 @@ def get_combat_power_from_html(name: str):
         return None
 
 
-def get_market_price(item_name: str, category_code: int):
-    cache_key = f"{category_code}:{item_name}"
+def get_market_price(item_name: str, category_code: int, *, units: Optional[int] = None):
+    cache_key = (category_code, item_name, units)
     now = time.time()
 
     if cache_key in market_cache:
@@ -228,8 +219,18 @@ def get_market_price(item_name: str, category_code: int):
             if target_normalized in name_normalized or name_normalized in target_normalized:
                 candidates.append(item)
 
-        target = exact_item or (candidates[0] if candidates else items[0])
-        price = target.get("CurrentMinPrice")
+        if units is not None:
+            # Only use the requested material. CurrentMinPrice is per market bundle.
+            if exact_item is None:
+                return None
+            bundle = exact_item.get("BundleCount", units)
+            if not bundle or units % bundle:
+                return None
+            price = exact_item["CurrentMinPrice"] * (units // bundle)
+        else:
+            # Preserve the existing engraving search behavior.
+            target = exact_item or (candidates[0] if candidates else items[0])
+            price = target.get("CurrentMinPrice")
 
         market_cache[cache_key] = (now, price)
         return price
@@ -289,15 +290,6 @@ def get_gem_lowest_price(item_name: str):
         return None
 
 
-def get_market_prices():
-    results = {}
-
-    for name, category_code in MARKET_ITEMS.items():
-        results[name] = get_market_price(name, category_code)
-
-    return results
-
-
 def get_engraving_prices():
     results = []
 
@@ -324,7 +316,7 @@ def command_help():
 주요 4티어 보석 최저 즉시구매가를 조회합니다.
 
 .시세 / .ㅅㅅ
-주요 재련 재료 시세를 조회합니다.
+주요 재료 9종의 시세를 조회합니다.
 
 .유각 / .ㅇㄱ
 주요 유물 각인서 시세를 조회합니다.
@@ -344,29 +336,14 @@ def command_help():
 
 
 def command_market():
-    prices = get_market_prices()
-
-    return f"""📦 주요 재료 시세
-
-운명의 파괴석: {format_gold(prices.get("운명의 파괴석"))}
-운명의 파괴석 결정: {format_gold(prices.get("운명의 파괴석 결정"))}
-
-운명의 수호석: {format_gold(prices.get("운명의 수호석"))}
-운명의 수호석 결정: {format_gold(prices.get("운명의 수호석 결정"))}
-
-운명의 돌파석: {format_gold(prices.get("운명의 돌파석"))}
-위대한 운명의 돌파석: {format_gold(prices.get("위대한 운명의 돌파석"))}
-
-아비도스 융화 재료: {format_gold(prices.get("아비도스 융화 재료"))}
-상급 아비도스 융화 재료: {format_gold(prices.get("상급 아비도스 융화 재료"))}
-
-명예의 파편: {format_gold(prices.get("명예의 파편 주머니(소)"))}(소) / {format_gold(prices.get("명예의 파편 주머니(중)"))}(중) / {format_gold(prices.get("명예의 파편 주머니(대)"))}(대)
-운명의 파편: {format_gold(prices.get("운명의 파편 주머니(소)"))}(소) / {format_gold(prices.get("운명의 파편 주머니(중)"))}(중) / {format_gold(prices.get("운명의 파편 주머니(대)"))}(대)
-
-용암의 숨결: {format_gold(prices.get("용암의 숨결"))}
-빙하의 숨결: {format_gold(prices.get("빙하의 숨결"))}
-
-에스더의 기운: {format_gold(prices.get("에스더의 기운"))}"""
+    lines = ["📦 주요 재료 시세"]
+    for group in MARKET_GROUPS:
+        lines.append("")
+        for name, category, units in group:
+            price = get_market_price(name, category, units=units)
+            label = name if units == 1 else f"{name}({units}개)"
+            lines.append(f"{label}: {format_gold(price)}")
+    return "\n".join(lines)
 
 
 def command_engraving():
